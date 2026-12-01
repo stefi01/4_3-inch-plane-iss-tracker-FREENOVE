@@ -24,7 +24,6 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include <HTTPUpdate.h>
 #include <Update.h>
 #include <Preferences.h>
 #include "esp_ota_ops.h"
@@ -4240,27 +4239,80 @@ void otaFlashGithub() {
     otaNote("net busy");
     return;
   }
-  WiFiClientSecure c;
-  c.setInsecure();
-  HTTPUpdate u(180000);
-  u.rebootOnUpdate(false);
-  u.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  u.onProgress(otaProgress);
-  t_httpUpdate_return r = u.update(
-      c, url, "", [](HTTPClient *http) {
-        if (!http) return;
-        http->addHeader("Accept", "application/octet-stream");
-        http->setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-        http->setTimeout(180000);
-      });
+  WiFiClientSecure cli;
+  cli.setInsecure();
+  HTTPClient http;
+  hfsHttp(http, 180000);
+  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+  bool begun = false;
+  const char *why = "download fail";
+  if (!http.begin(cli, url)) {
+    httpUnlock();
+    otaNote(why);
+    return;
+  }
+  int code = http.GET();
+  int len = http.getSize();
+  const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+  if (code != 200 || len < 100000) {
+    if (code != 200) why = "download fail";
+    else why = "file too small";
+  } else if (slot && (size_t)len > slot->size) {
+    why = "file bigger than update slot";
+  } else if (!Update.begin((size_t)len)) {
+    why = "flash begin fail";
+  } else {
+    begun = true;
+    WiFiClient *stream = http.getStreamPtr();
+    if (!stream) why = "download fail";
+    else {
+    uint8_t *buf = (uint8_t *)ps_malloc(4096);
+    if (!buf) buf = (uint8_t *)malloc(4096);
+    if (!buf) why = "no ram";
+    else {
+      size_t got = 0;
+      uint32_t idle = millis();
+      why = nullptr;
+      while (got < (size_t)len) {
+        int n = stream->read(buf, 4096);
+        if (n <= 0) {
+          if (!http.connected() || millis() - idle > 20000UL) {
+            why = "download fail";
+            break;
+          }
+          delay(2);
+          continue;
+        }
+        idle = millis();
+        if (got == 0 && buf[0] != 0xE9) {
+          why = "not a firmware file";
+          break;
+        }
+        if (Update.write(buf, (size_t)n) != (size_t)n) {
+          why = "flash write fail";
+          break;
+        }
+        got += (size_t)n;
+        otaProgress((int)got, len);
+      }
+      free(buf);
+      if (!why && got != (size_t)len) why = "download fail";
+      if (!why && !Update.end(true)) why = "flash end fail";
+    }
+    }
+  }
+  if (begun && why) Update.abort();
+  http.end();
+  cli.stop();
   httpUnlock();
-  if (r == HTTP_UPDATE_OK) {
-    otaPct = 100;
-    otaNote("done  rebooting");
-    delay(800);
-    ESP.restart();
-  } else
-    otaNote("download fail");
+  if (why) {
+    otaNote(why);
+    return;
+  }
+  otaPct = 100;
+  otaNote("done  rebooting");
+  delay(800);
+  ESP.restart();
 }
 
 void otaFlashSd() {
