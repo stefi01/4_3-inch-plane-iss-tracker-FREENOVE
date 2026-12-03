@@ -6758,10 +6758,16 @@ void applyWifiSave() {
   ESP.restart();
 }
 
+void settleGlass() {
+  if (!rgbBus) return;
+  rgbBus->restartPanel();
+  rgbBus->restartPanel();
+}
 void openWifi() {
   wifiFocus = wifiSsid[0] ? 1 : 0;
   wifiMsg[0] = 0;
   startWifiScan();
+  settleGlass();
   drawWifi();
 }
 
@@ -7326,6 +7332,7 @@ void connectWifi() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) delay(50);
   wifiOk = wifiLinked();
+  settleGlass();
   if (!wifiOk) {
     drawScope();
     return;
