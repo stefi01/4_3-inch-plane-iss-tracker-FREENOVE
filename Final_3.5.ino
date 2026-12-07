@@ -380,6 +380,7 @@ QDot qDots[32];
 int nQuakes = 0, nWorld = 0, nUsa = 0, nQDots = 0, qPick = -1;
 uint32_t lastQuake = 0;
 time_t quakeHomeMute = 0;
+bool quakeAlerts = false;
 uint16_t *usaFb = nullptr;
 uint16_t *worldFb = nullptr;
 int stillW = 800, stillH = 200;
@@ -680,6 +681,7 @@ void loadPrefs() {
   blLevel = prefs.getInt("bl", 2);
   if (blLevel < 0 || blLevel > 2) blLevel = 2;
   quakeHomeMute = (time_t)prefs.getULong("qmute", 0);
+  quakeAlerts = prefs.getBool("qalert", false);
   prefs.end();
   if (rangeNm < 5) rangeNm = 5;
   if (rangeNm > RANGE_MAX) rangeNm = RANGE_MAX;
@@ -705,6 +707,7 @@ void writeScopeSettings() {
   prefs.putInt("saver", saverMin);
   prefs.putInt("bl", blLevel);
   prefs.putULong("qmute", (uint32_t)quakeHomeMute);
+  prefs.putBool("qalert", quakeAlerts);
 }
 
 void saveWifi() {
@@ -3897,7 +3900,7 @@ void drawLiveHud() {
 int homeQuake() {
   int best = -1;
   for (int i = 0; i < nQuakes; i++) {
-    if (!quakes[i].when || quakes[i].when == quakeHomeMute) continue;
+    if (!quakes[i].when || quakes[i].when <= quakeHomeMute) continue;
     if (milesBetween(quakes[i].lat, quakes[i].lon) > 150) continue;
     if (best < 0 || quakes[i].when > quakes[best].when) best = i;
   }
@@ -3905,6 +3908,7 @@ int homeQuake() {
 }
 
 void drawHomeQuake() {
+  if (!quakeAlerts) return;
   int q = homeQuake();
   if (q < 0) return;
   gfx->fillRoundRect(48, 24, 384, 16, 3, COL_AMB);
@@ -6234,9 +6238,10 @@ void drawSettings() {
     gfx->setCursor(14, 143);
     gfx->setTextColor(COL_MID, COL_BG);
     gfx->print("MODE");
-    chip(120, 138, 108, 20, "DARK", !dayMode);
-    chip(240, 138, 108, 20, "DAY", dayMode);
-    chip(356, 138, 110, 20, "STORMS", stormOn);
+    chip(58, 138, 96, 20, "DARK", !dayMode);
+    chip(158, 138, 96, 20, "DAY", dayMode);
+    chip(258, 138, 96, 20, "STORMS", stormOn);
+    chip(358, 138, 108, 20, "ALERTS", quakeAlerts);
 
     gfx->setCursor(14, 170);
     gfx->print("LIGHT");
@@ -6349,17 +6354,17 @@ void tapSettings(int x, int y) {
     } else if (hit(x, y, 322, 111, 466, 134)) {
       mapOn = false;
       savePrefs();
-    } else if (hit(x, y, 120, 138, 228, 159)) {
+    } else if (hit(x, y, 58, 138, 154, 158)) {
       dayMode = false;
       cols();
       savePrefs();
       if (mapOn) askNet(NET_MAP);
-    } else if (hit(x, y, 240, 138, 348, 159)) {
+    } else if (hit(x, y, 158, 138, 254, 158)) {
       dayMode = true;
       cols();
       savePrefs();
       if (mapOn) askNet(NET_MAP);
-    } else if (hit(x, y, 356, 138, 466, 159)) {
+    } else if (hit(x, y, 258, 138, 354, 158)) {
       stormOn = !stormOn;
       savePrefs();
       if (netPend == NET_STORM) netPend = NET_NONE;
@@ -6372,6 +6377,9 @@ void tapSettings(int x, int y) {
       } else if (mapOn) {
         askNet(NET_MAP);
       }
+    } else if (hit(x, y, 358, 138, 466, 158)) {
+      quakeAlerts = !quakeAlerts;
+      savePrefs();
     } else if (hit(x, y, 120, 165, 210, 186)) {
       blLevel = 0;
       applyBl();
@@ -7151,7 +7159,7 @@ void onTap(int x, int y) {
       }
       return;
     }
-    if (hit(x, y, 48, 24, 432, 40)) {
+    if (quakeAlerts && hit(x, y, 40, 20, 440, 46)) {
       int hq = homeQuake();
       if (hq >= 0) {
         quakeHomeMute = quakes[hq].when;
@@ -7405,7 +7413,7 @@ void loop() {
     pinchDist = 0;
     if (nTouch == 0) stormHeld = false;
     else if (nTouch == 1) {
-      bool onStorm = page == PG_SETTINGS && setPane == 0 && hit(xs[0], ys[0], 356, 138, 466, 159);
+      bool onStorm = page == PG_SETTINGS && setPane == 0 && hit(xs[0], ys[0], 258, 138, 354, 158);
       uint32_t wait = (page == PG_WIFI || page == PG_SKY || page == PG_CLOCK || page == PG_LAUNCH ||
                        page == PG_NIGHT || page == PG_ISS)
                           ? 110UL
