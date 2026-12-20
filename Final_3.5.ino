@@ -7326,7 +7326,9 @@ void onTap(int x, int y) {
 void connectWifi() {
   loadPrefs();
   if (wifiSsid[0] == 0) {
-    openWifi();
+    wifiFocus = 0;
+    wifiMsg[0] = 0;
+    drawWifi();
     return;
   }
 
